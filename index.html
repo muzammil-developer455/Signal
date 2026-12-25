@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Direct Buy/Sell Signal (Gemini AI)</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body {
+      background: #0f172a; color: #f8fafc; margin: 0; padding: 16px;
+      display: flex; justify-content: center;
+    }
+    .card {
+      width: 100%; max-width: 440px; background: #1e293b;
+      padding: 20px; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    h2 { text-align: center; margin: 0 0 6px; font-size: 20px; color: #38bdf8; }
+    p.sub { text-align: center; font-size: 12px; color: #94a3b8; margin: 0 0 14px; }
+    label { font-size: 13px; color: #cbd5e1; display: block; margin-top: 10px; }
+    select, input, button {
+      width: 100%; padding: 10px; margin-top: 5px; border-radius: 8px;
+      border: 1px solid #334155; font-size: 14px;
+    }
+    select, input { background: #0f172a; color: #fff; direction: ltr; text-align: left; }
+    button {
+      background: #16a34a; color: #fff; font-weight: bold;
+      border: none; margin-top: 16px; cursor: pointer; font-size: 16px;
+    }
+    .result {
+      margin-top: 16px; padding: 16px; border-radius: 10px;
+      background: #0f172a; text-align: center; border: 1px solid #334155;
+    }
+    .signal { font-size: 36px; font-weight: bold; margin: 8px 0; direction: ltr; }
+    .buy { color: #22c55e; }
+    .sell { color: #ef4444; }
+    .wait { color: #eab308; }
+    .info { font-size: 14px; color: #e2e8f0; line-height: 1.7; text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>ڈائریکٹ BUY / SELL سگنل</h2>
+    <p class="sub">Twelve Data + Gemini AI تجزیہ</p>
+
+    <label>Twelve Data API Key:</label>
+    <input type="password" id="tdKey" placeholder="Twelve Data کی یہاں لکھیں">
+
+    <label>Gemini API Key:</label>
+    <input type="password" id="gmKey" placeholder="Gemini API کی یہاں لکھیں">
+
+    <label>پیئر منتخب کریں:</label>
+    <select id="pair">
+      <option value="XAU/USD">XAU/USD (Gold)</option>
+      <option value="EUR/USD">EUR/USD</option>
+      <option value="GBP/USD">GBP/USD</option>
+      <option value="USD/JPY">USD/JPY</option>
+    </select>
+
+    <label>ٹائم فریم:</label>
+    <select id="tf">
+      <option value="5min">M5 (5 منٹ)</option>
+      <option value="15min" selected>M15 (15 منٹ)</option>
+      <option value="1h">H1 (1 گھنٹہ)</option>
+    </select>
+
+    <button onclick="checkDirectSignal()">Direct سگنل چیک کریں</button>
+
+    <div class="result" id="output">
+      <div class="info" style="text-align:center;">دونوں API Keys ڈال کر بٹن دبائیں۔</div>
+    </div>
+  </div>
+
+  <script>
+    function calcEMA(closes, period) {
+      const k = 2 / (period + 1);
+      let ema = closes[0];
+      for (let i = 1; i < closes.length; i++) ema = closes[i] * k + ema * (1 - k);
+      return ema;
+    }
+
+    function calcRSI(closes, period = 14) {
+      let gains = 0, losses = 0;
+      for (let i = closes.length - period; i < closes.length; i++) {
+        const diff = closes[i] - closes[i - 1];
+        if (diff >= 0) gains += diff; else losses += Math.abs(diff);
+      }
+      if (losses === 0) return 100;
+      return 100 - (100 / (1 + (gains / period) / (losses / period)));
+    }
+
+    function esc(t) {
+      return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    }
+
+    async function checkDirectSignal() {
+      const tdKey = document.getElementById("tdKey").value.trim();
+      const gmKey = document.getElementById("gmKey").value.trim();
+      const pair = document.getElementById("pair").value;
+      const tf = document.getElementById("tf").value;
+      const out = document.getElementById("output");
+
+      if (!tdKey || !gmKey) {
+        out.innerHTML = '<div class="wait">برائے مہربانی دونوں API Keys درج کریں۔</div>';
+        return;
+      }
+
+      out.innerHTML = '<div class="info" style="text-align:center;">ڈیٹا اور AI تجزیہ لوڈ ہو رہا ہے...</div>';
+
+      try {
+        const tdUrl = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(pair)}&interval=${tf}&outputsize=50&apikey=${encodeURIComponent(tdKey)}`;
+        const tdRes = await fetch(tdUrl);
+        const tdData = await tdRes.json();
+
+        if (!tdData.values) {
+          out.innerHTML = `<div class="sell">Twelve Data خرابی: ${esc(tdData.message || "ڈیٹا نہیں ملا")}</div>`;
+          return;
+        }
+
+        const closes = tdData.values.map(v => parseFloat(v.close)).reverse();
+        const price = closes[closes.length - 1];
+        const ema9 = calcEMA(closes, 9);
+        const ema21 = calcEMA(closes, 21);
+        const rsi = calcRSI(closes, 14);
+        const dp = pair === "XAU/USD" ? 2 : (pair === "USD/JPY" ? 3 : 5);
+
+        const prompt = `You are a forex analyst. Give a direct answer strictly for:
+Pair: ${pair}, Timeframe: ${tf}, Price: ${price.toFixed(dp)}, EMA9: ${ema9.toFixed(dp)}, EMA21: ${ema21.toFixed(dp)}, RSI(14): ${rsi.toFixed(1)}.
+First line MUST be only one word: BUY or SELL or WAIT.
+Then write 2 short lines in simple Urdu explaining the trend, SL/TP idea, and caution.`;
+
+        const gmUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+        const gmRes = await fetch(gmUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": gmKey },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        const gmData = await gmRes.json();
+
+        if (!gmRes.ok) {
+          out.innerHTML = `<div class="sell">Gemini خرابی: ${esc(gmData.error?.message || gmRes.status)}</div>`;
+          return;
+        }
+
+        const text = gmData.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "WAIT\nتجزیہ نہیں مل سکا۔";
+        const lines = text.trim().split("\n");
+        const first = lines[0].toUpperCase();
+        const word = first.includes("BUY") ? "BUY" : (first.includes("SELL") ? "SELL" : "WAIT");
+        const cls = word.toLowerCase();
+        const explanation = lines.slice(1).map(esc).join("<br>");
+
+        out.innerHTML = `
+          <div style="font-size:13px; color:#94a3b8;">${pair} • ${tf.toUpperCase()} • Price: ${price.toFixed(dp)}</div>
+          <div class="signal ${cls}">${word}</div>
+          <div class="info">${explanation}</div>
+        `;
+      } catch (e) {
+        out.innerHTML = `<div class="sell">خرابی: ${esc(e.message)}</div>`;
+      }
+    }
+  </script>
+</body>
+</html>
